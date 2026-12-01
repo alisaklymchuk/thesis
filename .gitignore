@@ -3,3 +3,4 @@ thesis_experiments/data/
 *.npy
 *.csv
 *.npz
+__pycache__

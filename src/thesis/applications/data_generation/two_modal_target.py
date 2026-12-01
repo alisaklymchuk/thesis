@@ -8,9 +8,7 @@ import numpy as np
 
 def generate_data(
     seed=108,
-    n_observations=100,
-    mu1=-15.0,
-    mu2=10.0,
+    theta_true=10.0,
     sigma1=0.01,
     sigma2=0.05,
     sigma_y=0.5,
@@ -18,18 +16,13 @@ def generate_data(
     key = jax.random.key(seed)
     key_component, key_x, key_y = jax.random.split(key, 3)
 
-    component1 = jax.random.bernoulli(key_component, p=0.5, shape=(n_observations,))
+    component1 = jax.random.bernoulli(key_component, p=0.5)
 
-    means = jnp.where(component1, mu1, mu2)
-    sigmas = jnp.where(component1, sigma1, sigma2)
+    mean = jnp.where(component1, -1.5 * theta_true, theta_true)
+    sigma = jnp.where(component1, sigma1, sigma2)
 
-    x = means + sigmas * jax.random.normal(
-        key_x, shape=(n_observations,)
-    )
-
-    y = x + sigma_y * jax.random.normal(
-        key_y, shape=(n_observations,)
-    )
+    x = mean + sigma * jax.random.normal(key_x)
+    y = x + sigma_y * jax.random.normal(key_y)
 
     return y
 
@@ -44,6 +37,4 @@ if __name__ == "__main__":
     np.save(data_dir / "two_modal_target.npy", np.asarray(y))
 
     print("Dataset generated successfully.")
-    print("Observations shape:", y.shape)
-    print("Observation mean:", jnp.mean(y))
-    print("Observation standard deviation:", jnp.std(y))
+    print("Observation:", y)
