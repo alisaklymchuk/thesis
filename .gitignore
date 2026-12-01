@@ -1,2 +1,5 @@
 # Generated experimental data
-experiments/ipla/data/
+thesis_experiments/data/
+*.npy
+*.csv
+*.npz
