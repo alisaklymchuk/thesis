@@ -8,9 +8,9 @@ import numpy as np
 
 def generate_data(
     seed=108,
-    theta_true=10.0,
-    sigma1=0.01,
-    sigma2=0.05,
+    theta_true=1.5,
+    sigma1=1,
+    sigma2=1,
     sigma_y=0.5,
 ):
     key = jax.random.key(seed)
@@ -18,7 +18,7 @@ def generate_data(
 
     component1 = jax.random.bernoulli(key_component, p=0.5)
 
-    mean = jnp.where(component1, -1.5 * theta_true, theta_true)
+    mean = jnp.where(component1, -1 * theta_true, theta_true)
     sigma = jnp.where(component1, sigma1, sigma2)
 
     x = mean + sigma * jax.random.normal(key_x)

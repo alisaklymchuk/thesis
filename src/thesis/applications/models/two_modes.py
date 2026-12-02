@@ -8,10 +8,10 @@ class TwoModes:
     def __init__(
         self,
         y,
-        sigma1=0.01,
-        sigma2=0.05,
+        sigma1=1,
+        sigma2=1,
         sigma_y=0.5,
-        scale=1.5,
+        scale=1,
     ):
         self.y = jnp.asarray(y).squeeze()
         self.sigma1 = sigma1
@@ -69,7 +69,7 @@ class TwoModes:
             )
         )
 
-        return jnp.logaddexp(log_p1, log_p2)
+        return jnp.sum(jnp.logaddexp(log_p1, log_p2))
 
     def marginal(self, theta):
         return jnp.exp(self.log_marginal(theta))

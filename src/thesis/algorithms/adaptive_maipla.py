@@ -33,7 +33,7 @@ def adaptive_maipla(model, N, n_iter, theta0, X0, key, gamma0=0.005, target_acce
         X_prop = X - gamma * Ugrad_X(theta, X) + jnp.sqrt(2 * gamma) * xi_x
 
         u = jax.random.uniform(key_unif)
-        log_acceptance = log_acc(X_prop, theta_prop, X, theta, gamma)
+        log_acceptance = log_acc(model, X_prop, theta_prop, X, theta, gamma, N)
 
         if jnp.log(u) < log_acceptance:
             theta = theta_prop
