@@ -24,7 +24,7 @@ def maipla(model, N, gamma, n_iter, theta0, X0, key):
         xi_theta = jax.random.normal(key_theta, shape=theta.shape)
         xi_x = jax.random.normal(key_particles, shape=X.shape)
 
-        theta_prop = theta - gamma / N * Ugrad_th(theta, X) + jnp.sqrt(2 * gamma / N) * xi_theta
+        theta_prop = theta - gamma / N * Ugrad_th(theta, X) + 5 * jnp.sqrt(2 * gamma / N) * xi_theta
         X_prop = X - gamma * Ugrad_X(theta, X) + jnp.sqrt(2 * gamma) * xi_x
 
         u = jax.random.uniform(key_unif)
