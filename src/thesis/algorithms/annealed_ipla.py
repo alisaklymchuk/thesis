@@ -42,17 +42,18 @@ def annealed_ipla(
 
     plotter = None
     if plots:
-        from thesis.utils.annealed_ipla_plot import LiveAnnealedIPLAPlot
+        from thesis.utils.ipla_plot import LiveIPLAPlot
 
         n_growth_steps = max(n_iter, 0) // increase_every
         population_sizes = [
             X.shape[0] + step * increase_by
             for step in range(n_growth_steps + 1)
         ]
-        plotter = LiveAnnealedIPLAPlot(
+        plotter = LiveIPLAPlot(
             model,
             population_sizes=population_sizes,
             theta_limits=theta_plot_limits,
+            theta_title="Theta target and recent iterates",
         )
         plotter.update(0, theta, X, X.shape[0], record_theta=False)
 

@@ -6,7 +6,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 
-class LiveAnnealedIPLAPlot:
+class LiveIPLAPlot:
     def __init__(
         self,
         model,
@@ -15,6 +15,11 @@ class LiveAnnealedIPLAPlot:
         grid_size=1000,
         theta_window=200,
         particle_window=200,
+        histogram_bins=30,
+        current_theta_linestyle=":",
+        theta_histogram_label="Recent theta iterates",
+        theta_title="Theta target and recent iterates",
+        particle_title="Latent particle positions (colour indicates birth batch)",
     ):
         self.model = model
         self.theta_limits = theta_limits
@@ -26,7 +31,11 @@ class LiveAnnealedIPLAPlot:
         self.current_N = None
         self.birth_batches = []
         self.current_batch = 0
-        self.histogram_bins = 30
+        self.histogram_bins = histogram_bins
+        self.current_theta_linestyle = current_theta_linestyle
+        self.theta_histogram_label = theta_histogram_label
+        self.theta_title = theta_title
+        self.particle_title = particle_title
         self.target_densities = {
             N: self._compute_target_density(N) for N in population_sizes
         }
@@ -103,23 +112,22 @@ class LiveAnnealedIPLAPlot:
                 & (values <= self.theta_limits[1])
             ]
             if in_range.size:
-                bins = min(
-                    self.histogram_bins,
-                    max(1, int(np.sqrt(len(self.theta_values)))),
-                )
                 self.theta_axis.hist(
                     in_range,
-                    bins=bins,
+                    bins=self.histogram_bins,
                     range=self.theta_limits,
                     density=True,
                     alpha=0.35,
-                    label="Recent theta iterates",
+                    label=self.theta_histogram_label,
                 )
         self.theta_axis.axvline(
-            theta_value, color="black", linestyle=":", label="Current theta"
+            theta_value,
+            color="black",
+            linestyle=self.current_theta_linestyle,
+            label="Current theta",
         )
         self.theta_axis.set(
-            title=f"Theta target and recent iterates (N={N}, step={step})",
+            title=f"{self.theta_title} (N={N}, step={step})",
             xlabel="theta",
             ylabel="Density",
         )
@@ -140,7 +148,7 @@ class LiveAnnealedIPLAPlot:
                 alpha=0.7,
             )
         self.particle_axis.set(
-            title="Latent particle positions (colour indicates birth batch)",
+            title=self.particle_title,
             xlabel="Iteration",
             ylabel="X (first coordinate)",
         )
