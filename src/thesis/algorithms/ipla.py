@@ -90,6 +90,7 @@ def ipla_parallel(
     plot_every=50,
     theta_plot_limits=(-20.0, 20.0),
     animation_path=None,
+    plot_title="IPLA",
 ):
     """Run ``n_runs`` independent IPLA chains with a fixed population in parallel.
 
@@ -121,7 +122,7 @@ def ipla_parallel(
         plot_every=plot_every,
         theta_plot_limits=theta_plot_limits,
         animation_path=animation_path,
-        plot_title="IPLA",
+        plot_title=plot_title,
     )
     return theta, theta_history, X
 
