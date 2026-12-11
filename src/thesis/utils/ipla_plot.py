@@ -2,8 +2,229 @@ from collections import deque
 
 import jax
 import jax.numpy as jnp
+import matplotlib
 import matplotlib.pyplot as plt
 import numpy as np
+
+
+def target_density(model, N, theta_grid):
+    """Normalised theta target ``exp(model.log_target(theta, N))`` on a grid."""
+    grid = np.asarray(theta_grid)
+    log_density = np.asarray(
+        jax.vmap(lambda value: model.log_target(value, N))(jnp.asarray(theta_grid))
+    )
+    density = np.exp(log_density - np.max(log_density))
+    normalizer = np.trapezoid(density, grid)
+    if not np.isfinite(normalizer) or normalizer <= 0:
+        raise ValueError("Could not normalize the target density for plotting")
+    return density / normalizer
+
+
+def plot_last_iterates(
+    model,
+    thetas,
+    N,
+    n_iter=None,
+    theta_limits=None,
+    bins=60,
+    grid_size=2000,
+):
+    """Histogram of the last theta iterates of parallel runs against the target.
+
+    ``thetas`` holds one scalar last iterate per run and ``N`` is the population
+    size of the target they are compared with. Returns the matplotlib figure.
+    """
+    values = np.asarray(thetas).reshape(-1)
+    if theta_limits is None:
+        half_width = 1.15 * float(np.max(np.abs(values)))
+        theta_limits = (-half_width, half_width)
+    grid = np.linspace(theta_limits[0], theta_limits[1], grid_size)
+    density = target_density(model, N, grid)
+
+    figure, axis = plt.subplots(figsize=(8, 4.5))
+    axis.hist(
+        values,
+        bins=bins,
+        range=theta_limits,
+        density=True,
+        color="#257de0",
+        alpha=0.75,
+        edgecolor="white",
+        linewidth=0.6,
+        label=f"Last iterates of {values.size} runs",
+    )
+    axis.plot(
+        grid, density, color="#f47230", linewidth=2, label=f"Target (N={N})"
+    )
+    title = f"Annealed IPLA: last theta iterate of {values.size} parallel runs"
+    if n_iter is not None:
+        title += f" ({n_iter} iterations)"
+    axis.set_title(title, color="#191919")
+    axis.set_xlabel("theta", color="#666666")
+    axis.set_ylabel("Density", color="#666666")
+    axis.set_xlim(*theta_limits)
+    axis.set_ylim(bottom=0.0)
+    axis.grid(axis="y", color="#e7e7e7", linewidth=0.8)
+    axis.set_axisbelow(True)
+    axis.tick_params(colors="#666666")
+    for side in ("top", "right"):
+        axis.spines[side].set_visible(False)
+    for side in ("left", "bottom"):
+        axis.spines[side].set_color("#c2c2c2")
+    axis.legend(frameon=False)
+    figure.tight_layout()
+    return figure
+
+
+class LiveParallelIPLAPlot:
+    """Live histogram of theta across parallel runs against the current target.
+
+    The top panel shows the distribution of the current theta over all runs,
+    the target for the current population size N, and the first target as a
+    fixed reference; its axes are fixed so the concentration of the target as
+    N grows is visible. The bottom panel shows the theta paths of a few runs.
+    """
+
+    def __init__(
+        self,
+        model,
+        population_sizes,
+        n_runs,
+        n_iter,
+        theta_limits=(-8.0, 8.0),
+        bins=100,
+        grid_size=2000,
+        n_traces=40,
+        schedule_note="",
+        animation_path=None,
+        animation_fps=15,
+        animation_dpi=80,
+    ):
+        self.n_runs = n_runs
+        self.theta_limits = theta_limits
+        self.bins = bins
+        self.bin_width = (theta_limits[1] - theta_limits[0]) / bins
+        self.n_traces = min(n_traces, n_runs)
+        self.trace_steps = []
+        self.trace_values = []
+
+        grid = np.linspace(theta_limits[0], theta_limits[1], grid_size)
+        self.target_densities = {
+            N: target_density(model, N, grid) for N in population_sizes
+        }
+        first_N = population_sizes[0]
+        y_max = 1.2 * max(
+            float(np.max(density)) for density in self.target_densities.values()
+        )
+
+        self.interactive = matplotlib.get_backend().lower() != "agg"
+        if self.interactive:
+            plt.ion()
+        self.figure, (self.theta_axis, self.trace_axis) = plt.subplots(
+            2, 1, figsize=(10, 8), height_ratios=(3, 2)
+        )
+
+        edges = np.linspace(theta_limits[0], theta_limits[1], bins + 1)
+        self.bars = self.theta_axis.bar(
+            edges[:-1],
+            np.zeros(bins),
+            width=self.bin_width,
+            align="edge",
+            color="#257de0",
+            alpha=0.75,
+            edgecolor="white",
+            linewidth=0.4,
+            label=f"Current theta of {n_runs} runs",
+        )
+        self.theta_axis.plot(
+            grid,
+            self.target_densities[first_N],
+            color="#666666",
+            linewidth=1.2,
+            linestyle="--",
+            label=f"First target (N={first_N})",
+        )
+        (self.target_line,) = self.theta_axis.plot(
+            grid,
+            self.target_densities[first_N],
+            color="#f47230",
+            linewidth=2,
+            label="Current target",
+        )
+        # Placeholder so tight_layout reserves room for the per-frame title.
+        self.theta_axis.set(title="Annealed IPLA", xlabel="theta", ylabel="Density")
+        self.theta_axis.set_xlim(*theta_limits)
+        self.theta_axis.set_ylim(0.0, y_max)
+        self.theta_axis.legend(loc="upper center", frameon=False)
+
+        self.trace_lines = self.trace_axis.plot(
+            np.empty((0, self.n_traces)),
+            np.empty((0, self.n_traces)),
+            color="#257de0",
+            alpha=0.35,
+            linewidth=0.8,
+        )
+        trace_title = f"Theta paths of {self.n_traces} of the runs"
+        if schedule_note:
+            trace_title += f" ({schedule_note})"
+        self.trace_axis.set(
+            title=trace_title, xlabel="Iteration", ylabel="theta"
+        )
+        self.trace_axis.set_xlim(0, max(n_iter, 1))
+        self.trace_axis.set_ylim(*theta_limits)
+
+        for axis in (self.theta_axis, self.trace_axis):
+            axis.grid(axis="y", color="#e7e7e7", linewidth=0.8)
+            axis.set_axisbelow(True)
+            axis.tick_params(colors="#666666")
+            axis.xaxis.label.set_color("#666666")
+            axis.yaxis.label.set_color("#666666")
+            for side in ("top", "right"):
+                axis.spines[side].set_visible(False)
+            for side in ("left", "bottom"):
+                axis.spines[side].set_color("#c2c2c2")
+        self.figure.tight_layout()
+
+        self.writer = None
+        if animation_path is not None:
+            from matplotlib.animation import PillowWriter
+
+            self.writer = PillowWriter(fps=animation_fps)
+            self.writer.setup(self.figure, str(animation_path), dpi=animation_dpi)
+        if self.interactive:
+            self.figure.show()
+
+    def update(self, step, thetas, N):
+        values = np.asarray(thetas).reshape(self.n_runs, -1)[:, 0]
+        counts, _ = np.histogram(values, bins=self.bins, range=self.theta_limits)
+        for bar, height in zip(self.bars, counts / (values.size * self.bin_width)):
+            bar.set_height(height)
+        self.target_line.set_ydata(self.target_densities[N])
+        self.target_line.set_label(f"Current target (N={N})")
+        self.theta_axis.legend(loc="upper center", frameon=False)
+        self.theta_axis.set_title(
+            f"Annealed IPLA: theta across {self.n_runs} parallel runs, "
+            f"N = {N}, iteration {step}"
+        )
+
+        self.trace_steps.append(step)
+        self.trace_values.append(values[: self.n_traces].copy())
+        paths = np.asarray(self.trace_values)
+        for index, line in enumerate(self.trace_lines):
+            line.set_data(self.trace_steps, paths[:, index])
+
+        if self.writer is not None:
+            self.writer.grab_frame()
+        if self.interactive:
+            self.figure.canvas.draw_idle()
+            plt.pause(0.001)
+
+    def finish(self):
+        if self.writer is not None:
+            self.writer.finish()
+        if self.interactive:
+            plt.ioff()
+            plt.show()
 
 
 class LiveIPLAPlot:
@@ -56,17 +277,7 @@ class LiveIPLAPlot:
         self.figure.show()
 
     def _compute_target_density(self, N):
-        grid = np.asarray(self.theta_grid)
-        log_density = np.asarray(
-            jax.vmap(lambda value: self.model.log_target(value, N))(
-                self.theta_grid
-            )
-        )
-        density = np.exp(log_density - np.max(log_density))
-        normalizer = np.trapezoid(density, grid)
-        if not np.isfinite(normalizer) or normalizer <= 0:
-            raise ValueError("Could not normalize the target density for plotting")
-        return density / normalizer
+        return target_density(self.model, N, self.theta_grid)
 
     def update(self, step, theta, X, N, record_theta=True, draw=True):
         if self.current_N is None:
