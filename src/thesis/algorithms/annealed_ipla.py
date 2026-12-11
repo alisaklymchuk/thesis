@@ -128,6 +128,7 @@ def annealed_ipla_parallel(
     plot_every=50,
     theta_plot_limits=(-20.0, 20.0),
     animation_path=None,
+    plot_title="Annealed IPLA",
 ):
     """Run ``n_runs`` independent annealed IPLA chains in parallel.
 
@@ -141,6 +142,7 @@ def annealed_ipla_parallel(
     the histogram of the current theta across the runs against the current
     target. ``animation_path`` additionally records those frames as a GIF (and
     enables the plot). ``record_every`` thins the stored theta history.
+    ``increase_every=None`` keeps the population fixed, which is plain IPLA.
 
     Returns
     -------
@@ -154,7 +156,7 @@ def annealed_ipla_parallel(
         ``population_sizes[k]`` is the N used in the update that produced
         ``theta_history[k + 1]``.
     """
-    if increase_every <= 0:
+    if increase_every is not None and increase_every <= 0:
         raise ValueError("increase_every must be positive")
     if increase_by <= 0:
         raise ValueError("increase_by must be positive")
@@ -191,7 +193,14 @@ def annealed_ipla_parallel(
     if plots or animation_path is not None:
         from thesis.utils.ipla_plot import LiveParallelIPLAPlot
 
-        n_growth_steps = max(n_iter - 1, 0) // increase_every
+        if increase_every is None:
+            n_growth_steps = 0
+            schedule_note = f"N fixed at {X0.shape[0]}"
+        else:
+            n_growth_steps = max(n_iter - 1, 0) // increase_every
+            schedule_note = (
+                f"N grows by {increase_by} every {increase_every} iterations"
+            )
         plotter = LiveParallelIPLAPlot(
             model,
             population_sizes=[
@@ -201,9 +210,8 @@ def annealed_ipla_parallel(
             n_runs=n_runs,
             n_iter=n_iter,
             theta_limits=theta_plot_limits,
-            schedule_note=(
-                f"N grows by {increase_by} every {increase_every} iterations"
-            ),
+            schedule_note=schedule_note,
+            title=plot_title,
             animation_path=animation_path,
         )
         plotter.update(0, theta, X.shape[1])
@@ -213,9 +221,9 @@ def annealed_ipla_parallel(
     steps_done = 0
     while steps_done < n_iter:
         # Run up to the next growth event (or the next plot frame, if sooner).
-        n_steps = min(
-            increase_every - steps_done % increase_every, n_iter - steps_done
-        )
+        n_steps = n_iter - steps_done
+        if increase_every is not None:
+            n_steps = min(n_steps, increase_every - steps_done % increase_every)
         if plotter is not None:
             n_steps = min(n_steps, plot_every - steps_done % plot_every)
         N = X.shape[1]
@@ -229,7 +237,7 @@ def annealed_ipla_parallel(
 
         if plotter is not None:
             plotter.update(steps_done, theta, N)
-        if steps_done % increase_every == 0:
+        if increase_every is not None and steps_done % increase_every == 0:
             X = grow_all_runs(X)
 
     if plotter is not None:

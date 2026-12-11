@@ -1,4 +1,7 @@
+import shutil
+import tempfile
 from collections import deque
+from pathlib import Path
 
 import jax
 import jax.numpy as jnp
@@ -96,11 +99,14 @@ class LiveParallelIPLAPlot:
         grid_size=2000,
         n_traces=40,
         schedule_note="",
+        title="Annealed IPLA",
         animation_path=None,
         animation_fps=15,
         animation_dpi=80,
     ):
         self.n_runs = n_runs
+        self.title = title
+        self.single_target = len(population_sizes) == 1
         self.theta_limits = theta_limits
         self.bins = bins
         self.bin_width = (theta_limits[1] - theta_limits[0]) / bins
@@ -136,23 +142,24 @@ class LiveParallelIPLAPlot:
             linewidth=0.4,
             label=f"Current theta of {n_runs} runs",
         )
-        self.theta_axis.plot(
-            grid,
-            self.target_densities[first_N],
-            color="#666666",
-            linewidth=1.2,
-            linestyle="--",
-            label=f"First target (N={first_N})",
-        )
+        if not self.single_target:
+            self.theta_axis.plot(
+                grid,
+                self.target_densities[first_N],
+                color="#666666",
+                linewidth=1.2,
+                linestyle="--",
+                label=f"First target (N={first_N})",
+            )
         (self.target_line,) = self.theta_axis.plot(
             grid,
             self.target_densities[first_N],
             color="#f47230",
             linewidth=2,
-            label="Current target",
+            label="Target",
         )
         # Placeholder so tight_layout reserves room for the per-frame title.
-        self.theta_axis.set(title="Annealed IPLA", xlabel="theta", ylabel="Density")
+        self.theta_axis.set(title=title, xlabel="theta", ylabel="Density")
         self.theta_axis.set_xlim(*theta_limits)
         self.theta_axis.set_ylim(0.0, y_max)
         self.theta_axis.legend(loc="upper center", frameon=False)
@@ -185,12 +192,18 @@ class LiveParallelIPLAPlot:
                 axis.spines[side].set_color("#c2c2c2")
         self.figure.tight_layout()
 
+        # The GIF is written to a local temp file and moved into place at the
+        # end: writing it straight into a cloud-synced folder can time out.
         self.writer = None
+        self.animation_path = None
         if animation_path is not None:
             from matplotlib.animation import PillowWriter
 
+            self.animation_path = Path(animation_path)
+            self._temp_dir = tempfile.TemporaryDirectory()
+            self._temp_path = Path(self._temp_dir.name) / self.animation_path.name
             self.writer = PillowWriter(fps=animation_fps)
-            self.writer.setup(self.figure, str(animation_path), dpi=animation_dpi)
+            self.writer.setup(self.figure, str(self._temp_path), dpi=animation_dpi)
         if self.interactive:
             self.figure.show()
 
@@ -200,10 +213,11 @@ class LiveParallelIPLAPlot:
         for bar, height in zip(self.bars, counts / (values.size * self.bin_width)):
             bar.set_height(height)
         self.target_line.set_ydata(self.target_densities[N])
-        self.target_line.set_label(f"Current target (N={N})")
+        target_label = "Target" if self.single_target else "Current target"
+        self.target_line.set_label(f"{target_label} (N={N})")
         self.theta_axis.legend(loc="upper center", frameon=False)
         self.theta_axis.set_title(
-            f"Annealed IPLA: theta across {self.n_runs} parallel runs, "
+            f"{self.title}: theta across {self.n_runs} parallel runs, "
             f"N = {N}, iteration {step}"
         )
 
@@ -222,6 +236,10 @@ class LiveParallelIPLAPlot:
     def finish(self):
         if self.writer is not None:
             self.writer.finish()
+            self.animation_path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(self._temp_path, self.animation_path)
+            self._temp_dir.cleanup()
+            self.writer = None
         if self.interactive:
             plt.ioff()
             plt.show()
